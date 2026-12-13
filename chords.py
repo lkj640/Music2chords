@@ -14,7 +14,7 @@ import librosa
 
 SR = 22050
 HOP = 512
-ANALYSIS_VERSION = 4
+ANALYSIS_VERSION = 5
 
 _PITCH = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 

@@ -121,7 +121,8 @@
   .ln.active .when::before { content: "▶ "; color: var(--accent); }
   .ln .body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-end; row-gap: 8px; }
   .u { display: inline-flex; flex-direction: column; align-items: flex-start; margin-right: .4em; }
-  .ln.tight .u { margin-right: 0; }
+  .wd { display: inline-flex; align-items: flex-end; margin-right: .4em; }
+  .wd .u, .ln.tight .wd { margin-right: 0; }
   .u .ch {
     min-height: 1.4em; line-height: 1.4; font-size: calc(17px * var(--z)); font-weight: 700; color: var(--accent);
     white-space: nowrap; padding-right: .4em;
@@ -434,13 +435,13 @@ function renderLines() {
     segs.push(seg);
     return seg;
   };
-  const addUnit = (seg, t, beatIdx, text) => {
+  const addUnit = (seg, t, beatIdx, text, parent) => {
     const u = Object.assign(document.createElement('span'), {className: 'u'});
     const ch = Object.assign(document.createElement('span'), {className: 'ch'});
     for (const i of beatIdx) { const s = document.createElement('span'); fillChord(s, B[i]); ch.append(s); }
     u.append(ch, Object.assign(document.createElement('span'), {className: 'w', textContent: text}));
     u.addEventListener('click', e => { e.stopPropagation(); seek(t); });
-    seg.body.append(u);
+    (parent || seg.body).append(u);
     seg.units.push({t, el: u});
   };
   const addInst = (from, to, label) => {   // 가사 없는 구간: 마디마다 코드를 적고 네 마디씩 끊는다
@@ -462,10 +463,10 @@ function renderLines() {
   const lyr = [];
   if (hasLyrics()) for (const line of data.lyrics.lines) {
     let cur = [];
-    for (const [t0, text] of line.words) {
+    for (const [t0, text, ct] of line.words) {
       const t = t0 + lyricShift;
       if (cur.length && t - cur[cur.length - 1].t > 5) { lyr.push({words: cur, end: cur[cur.length - 1].t + 2}); cur = []; }
-      cur.push({t, text});
+      cur.push({t, text, ct});
     }
     if (cur.length) lyr.push({words: cur, end: Math.max(line.end + lyricShift, cur[cur.length - 1].t + 1)});
   }
@@ -481,21 +482,48 @@ function renderLines() {
     if (l.start - cursor > (k ? 0.5 : GAP)) { addInst(cursor, l.start, k === 0 ? '전주' : '간주'); cursor = l.start; }
     const from = Math.min(cursor, l.start);
     const seg = newSeg('lyr', l.start, l.end, '');
-    let shown = null;
+    // 글자마다의 시각. 분석이 글자 시각을 주지 않았으면(예전 분석, 일본어·중국어) 단어 안에서 고르게 나눈다
+    const chars = [];
     l.words.forEach((w, n) => {
-      // 코드는 대개 박에 맞춰 바뀌고 노래는 박보다 살짝 늦게 나오기도 하므로, 단어의 몫을 0.25초 앞에서부터 잡는다
-      const a = n === 0 ? from : w.t - 0.25;
-      const b = n + 1 < l.words.length ? l.words[n + 1].t - 0.25 : l.end;
-      const list = [];
-      let i = beatAt(a + 0.001);
-      if (n === 0 && i >= 0 && labels[i]) { list.push(i); shown = labels[i]; }   // 줄 첫머리에는 지금 울리는 코드를 적는다
-      for (i = i + 1; i < B.length && B[i][0] < b; i++) {
-        if (labels[i] === shown) continue;
-        if (labels[i]) list.push(i);
-        shown = labels[i];
-      }
-      addUnit(seg, w.t, list, w.text);
+      const letters = [...w.text];
+      const exact = w.ct && w.ct.length === letters.filter(c => c.trim()).length;
+      const until = Math.min(n + 1 < l.words.length ? l.words[n + 1].t : l.end, w.t + 0.5 * letters.length);
+      let seen = 0;
+      w.letters = letters.map((c, j) => {
+        const t = exact ? w.ct[Math.min(seen, w.ct.length - 1)] + lyricShift : w.t + (until - w.t) * j / letters.length;
+        if (c.trim()) seen++;
+        const item = {t, c, chords: []};
+        chars.push(item);
+        return item;
+      });
     });
+    // 코드가 바뀌는 순간마다, 그때 막 시작하는 글자(0.3초 안)나 부르고 있던 글자 위에 얹는다
+    const put = (time, beat) => {
+      let q = 0;
+      while (q + 1 < chars.length && chars[q + 1].t <= time) q++;
+      const next = chars[q + 1];
+      if (next && time > chars[q].t && next.t - time <= 0.3 && next.t - time < time - chars[q].t) q++;
+      chars[q].chords.push(beat);
+    };
+    let i = beatAt(from + 0.001), shown = null;
+    if (i >= 0 && labels[i]) { chars[0].chords.push(i); shown = labels[i]; }   // 줄 첫머리에는 지금 울리는 코드를 적는다
+    for (i = i + 1; i < B.length && B[i][0] < l.end; i++) {
+      if (labels[i] === shown) continue;
+      if (labels[i]) put(B[i][0], i);
+      shown = labels[i];
+    }
+    // 단어는 코드가 얹힌 글자에서 끊어, 조각마다 코드가 제 글자 위에 오게 한다
+    for (const w of l.words) {
+      const wd = Object.assign(document.createElement('span'), {className: 'wd'});
+      let piece = null;
+      w.letters.forEach((ch, j) => {
+        if (j === 0 || ch.chords.length) { piece = {t: ch.t, chords: ch.chords, text: ''}; (w.pieces = w.pieces || []).push(piece); }
+        piece.text += ch.c;
+      });
+      for (const pc of w.pieces || []) addUnit(seg, pc.t, pc.chords, pc.text, wd);
+      delete w.pieces;
+      seg.body.append(wd);
+    }
     cursor = l.end;
   });
   if (!lyr.length || songEnd - cursor > GAP) addInst(cursor, songEnd, lyr.length ? '후주' : '');

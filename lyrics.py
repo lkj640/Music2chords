@@ -40,18 +40,22 @@ def _load_aligner():
 
 
 def _align(path, lines, language):
-    """각 단어의 시작 시각을 오디오에 맞춰 고친다. lines를 그 자리에서 바꾼다."""
+    """각 단어의 시작 시각을 오디오에 맞춰 고치고, 글자마다의 시각도 붙인다. lines를 그 자리에서 바꾼다.
+
+    단어는 [시작 시각, 글, [글자별 시작 시각]]이 된다. 코드가 바뀌는 글자를 짚어 주려면 글자 시각이 필요하다.
+    """
     words = [word for line in lines for word in line["words"]]
     cfa, session, tokenizer = _load_aligner()
+    chars = [(i, ch) for i, word in enumerate(words) for ch in word[1] if not ch.isspace()]
     tokens, texts = cfa.preprocess_text(
-        " ".join(w[1].replace(" ", "") for w in words), romanize=True, language=_ALIGN_LANG[language]
+        " ".join(ch for _, ch in chars), romanize=True, language=_ALIGN_LANG[language]
     )
-    # 숫자·기호뿐인 단어는 맞출 글자가 없으니 빼고, 앞 단어의 시각을 따르게 한다
-    kept = [i for i in range(len(words)) if tokens[2 * i + 1]]
-    if len(texts) != 2 * len(words) or not kept:
+    # 숫자·기호는 맞출 소리가 없으니 빼고, 앞 글자의 시각을 따르게 한다
+    kept = [k for k in range(len(chars)) if tokens[2 * k + 1]]
+    if len(texts) != 2 * len(chars) or not kept:
         return
-    tokens = [t for i in kept for t in tokens[2 * i:2 * i + 2]]
-    texts = [t for i in kept for t in texts[2 * i:2 * i + 2]]
+    tokens = [t for k in kept for t in tokens[2 * k:2 * k + 2]]
+    texts = [t for k in kept for t in texts[2 * k:2 * k + 2]]
 
     emissions, stride = cfa.generate_emissions(session, cfa.load_audio(str(path)), batch_size=4)
     segments, scores, blank = cfa.get_alignments(emissions, tokens, tokenizer)
@@ -59,28 +63,40 @@ def _align(path, lines, language):
     if len(aligned) != len(kept):
         return
 
+    spans = [None] * len(chars)
+    for k, item in zip(kept, aligned):
+        spans[k] = (float(item["start"]), float(item["end"]))
+    last = spans[kept[0]]
+    for k in range(len(chars)):
+        if spans[k] is None:
+            spans[k] = (last[1], last[1]) if k > kept[0] else (last[0], last[0])
+        else:
+            last = spans[k]
+    by_word = [[] for _ in words]
+    for (i, _), span in zip(chars, spans):
+        by_word[i].append(span)
+
     # 전주·간주에 붙은 단어는 반주 속 엉뚱한 자리(수십 초 앞)에 놓이기도 한다. 정렬 시각이 Whisper
-    # 시각과 많이 다르면서 다음 단어와도 멀리 떨어져 있으면, Whisper 시각을 앞뒤 단어 사이로 끼워 넣어 쓴다.
+    # 시각과 많이 다르면서 앞뒤 단어와도 멀리 떨어져 있으면, Whisper 시각을 앞뒤 단어 사이로 끼워 넣어 쓴다.
     rough = [w[0] for w in words]
-    ends = [None] * len(words)
-    for n, (i, item) in enumerate(zip(kept, aligned)):
-        start, end = float(item["start"]), float(item["end"])
-        after = float(aligned[n + 1]["start"]) if n + 1 < len(aligned) else end
-        before = words[kept[n - 1]][0] if n else 0.0
-        before_end = ends[kept[n - 1]] if n else start
-        # 앞이나 뒤 단어와 뚝 떨어져 혼자 놓인 경우만 의심한다. 길게 끄는 음절은 Whisper 쪽이 틀린 것이다
+    ends = [0.0] * len(words)
+    for i, word in enumerate(words):
+        if not by_word[i]:  # 공백뿐인 단어
+            word[0] = words[i - 1][0] if i else word[0]
+            ends[i] = ends[i - 1] if i else word[0]
+            continue
+        start, end = by_word[i][0][0], by_word[i][-1][1]
+        after = next((by_word[j][0][0] for j in range(i + 1, len(words)) if by_word[j]), end)
+        before, before_end = (words[i - 1][0], ends[i - 1]) if i else (0.0, start)
         alone = after - end > _MAX_DISAGREE or start - before_end > _MAX_DISAGREE
+        del word[2:]
         if abs(start - rough[i]) > _MAX_DISAGREE and alone:
             start = max(before, min(rough[i], after))
-            end = max(start, min(end, after)) if end >= start else start
-        words[i][0] = round(start, 2)
-        ends[i] = end
-    last = kept[0]
-    for i in range(len(words)):
-        if ends[i] is None:
-            words[i][0], ends[i] = words[last][0], ends[last]
+            end = max(start, min(end, after))
         else:
-            last = i
+            word.append([round(t, 2) for t, _ in by_word[i]])
+        word[0] = round(start, 2)
+        ends[i] = end
     i = 0
     for line in lines:
         i += len(line["words"])
