@@ -101,6 +101,8 @@
   #songs .del:hover { color: var(--bad); border-color: var(--bad); }
   #save.saved { color: var(--accent); border-color: var(--accent); }
   #printMeta { display: none; }
+  #sync { margin-left: 8px; font-size: 12.5px; }
+  #sync.error { color: var(--bad); }
   #viewerNote { display: none; margin: 0 2px; color: var(--dim); font-size: 13px; }
   body.viewer form, body.viewer #redo, body.viewer #save, body.viewer #songs .del { display: none; }
   body.viewer #viewerNote { display: block; }
@@ -143,7 +145,7 @@
   <p id="viewerNote">보관한 곡을 보는 전용 페이지입니다. 새 곡 분석은 Music2chords를 실행한 컴퓨터에서 합니다.</p>
   <div id="status" role="status"></div>
   <details id="library" open>
-    <summary>내 곡 <span id="songCount"></span></summary>
+    <summary>내 곡 <span id="songCount"></span> <span id="sync"></span></summary>
     <ul id="songs"></ul>
   </details>
 
@@ -306,7 +308,7 @@ function render(resetShift) {
     const id = data.id, settings = currentSettings();
     saveTimer = setTimeout(() => {
       if (viewer) { try { localStorage.setItem('m2c:' + id, JSON.stringify(settings)); } catch (err) {} }
-      else putSong(id, {settings}).catch(() => {});
+      else putSong(id, {settings}).then(refreshSync, () => {});
     }, 400);
   }
 }
@@ -410,7 +412,11 @@ async function analyze(force) {
     for (;;) {
       const job = await (await fetch('/api/jobs/' + started.job)).json();
       if (job.stage === 'error' || job.error) throw new Error(job.error);
-      if (job.stage === 'done') { show(job.result, library.has(job.result.id) ? 'stale' : 'no'); break; }
+      if (job.stage === 'done') {
+        show(job.result, job.saved ? 'yes' : library.has(job.result.id) ? 'stale' : 'no');
+        if (job.saved) loadLibrary();
+        break;
+      }
       setStatus(STAGES[job.stage] || '분석 중…', 'busy');
       await new Promise(r => setTimeout(r, 700));
     }
@@ -494,7 +500,22 @@ async function loadLibrary() {
     list.append(li);
   }
   $('songCount').textContent = library.size ? `(${library.size})` : '';
+  refreshSync();
   $('library').style.display = library.size ? 'block' : 'none';
+}
+// 보관한 곡이 웹(GitHub Pages)에 올라갔는지 알려준다
+const SYNC = {pending: '· 웹에 올릴 준비 중…', running: '· 웹에 올리는 중…', ok: '· 웹에 반영됨', error: '· 웹에 올리지 못했습니다'};
+let syncTimer = 0;
+async function refreshSync() {
+  clearTimeout(syncTimer);
+  if (viewer) return;
+  try {
+    const s = await (await fetch('/api/sync')).json();
+    $('sync').textContent = SYNC[s.state] || '';
+    $('sync').className = s.state === 'error' ? 'error' : '';
+    $('sync').title = s.message || '';
+    if (s.state === 'pending' || s.state === 'running') syncTimer = setTimeout(refreshSync, 3000);
+  } catch (err) {}
 }
 async function openSong(id) {
   try {
