@@ -1,0 +1,5 @@
+__pycache__/
+.DS_Store
+.claude/
+# 보관한 곡 원본(받아쓴 가사 포함). 웹에는 publish.py가 만든 docs/만 올린다
+/songs/
