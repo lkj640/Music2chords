@@ -36,6 +36,7 @@ os.environ.setdefault("NUMBA_THREADING_LAYER", "workqueue")
 
 import chords
 import lyrics
+import publish
 
 PORT = int(os.environ.get("PORT", 8008))
 MAX_DURATION = 20 * 60  # 초
@@ -125,12 +126,79 @@ def run_job(job_id, vid, lyrics_lang):
             except Exception as exc:  # 가사가 안 돼도 코드표는 보여준다
                 result["lyrics_error"] = str(exc) or exc.__class__.__name__
         (CACHE / f"{vid}.json").write_text(json.dumps(result, ensure_ascii=False))
-        set_job(job_id, stage="done", result=result)
+        set_job(job_id, stage="done", result=result, saved=auto_save(result))
     except Exception as exc:  # 사용자에게 그대로 보여준다
         message = str(exc).replace("ERROR: ", "").strip() or exc.__class__.__name__
         set_job(job_id, stage="error", error=message)
     finally:
         shutil.rmtree(workdir, ignore_errors=True)  # 받은 오디오는 남기지 않는다
+
+
+def write_song(vid, song):
+    SONGS.mkdir(exist_ok=True)
+    path = SONGS / f"{vid}.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(song, ensure_ascii=False))
+    os.replace(tmp, path)
+
+
+def auto_save(result):
+    """처음 딴 곡은 바로 내 곡에 보관한다. 이미 보관한 곡은 건드리지 않는다(False)."""
+    vid = result["id"]
+    if (SONGS / f"{vid}.json").exists():
+        return False
+    write_song(vid, {**result, "saved_at": time.time()})
+    schedule_publish()
+    return True
+
+
+# ---------- 웹(GitHub Pages)에 자동 반영 ----------
+sync = {"state": "off" if not (ROOT / ".git").exists() else "idle", "message": "", "at": 0}
+_publish_timer = None
+_publish_timer_lock = threading.Lock()
+_publish_run_lock = threading.Lock()
+
+
+def schedule_publish(delay=10):
+    """조금 기다렸다가 한 번에 올린다. 설정을 연달아 바꿔도 커밋은 하나만 생긴다."""
+    global _publish_timer
+    if sync["state"] == "off":
+        return
+    with _publish_timer_lock:
+        if _publish_timer:
+            _publish_timer.cancel()
+        _publish_timer = threading.Timer(delay, publish_now)
+        _publish_timer.daemon = True
+        _publish_timer.start()
+        sync.update(state="pending", message="")
+
+
+def publish_now():
+    def git(*args):
+        done = subprocess.run(
+            ["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=120,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},  # 암호를 묻느라 멈추지 않게 한다
+        )
+        if done.returncode:
+            raise RuntimeError((done.stderr or done.stdout).strip().splitlines()[-1][:200])
+        return done.stdout
+
+    with _publish_run_lock:
+        sync.update(state="running", message="")
+        try:
+            count = publish.build()  # 가사는 빼고 코드표만 올린다
+            git("add", "docs")
+            if git("status", "--porcelain", "--", "docs").strip():
+                git("commit", "-m", f"곡 갱신 ({count}곡)", "--", "docs")
+            git("push")
+            sync.update(state="ok", message="", at=time.time())
+        except Exception as exc:  # 인터넷이 끊겼거나 로그인이 풀린 경우. 다음 변경 때 다시 시도한다
+            sync.update(state="error", message=str(exc) or exc.__class__.__name__, at=time.time())
+
+
+@app.get("/api/sync")
+def sync_status():
+    return jsonify(sync)
 
 
 def cached(vid, lyrics_lang):
@@ -170,7 +238,7 @@ def analyze():
     job_id = uuid.uuid4().hex
     hit = None if body.get("force") else cached(vid, lyrics_lang)
     with jobs_lock:
-        jobs[job_id] = {"stage": "done", "result": hit} if hit else {"stage": "queued"}
+        jobs[job_id] = {"stage": "done", "result": hit, "saved": auto_save(hit)} if hit else {"stage": "queued"}
     if not hit:
         threading.Thread(target=run_job, args=(job_id, vid, lyrics_lang), daemon=True).start()
     return jsonify(job=job_id, id=vid)
@@ -215,6 +283,7 @@ def song(vid):
     path = SONGS / f"{vid}.json"
     if request.method == "DELETE":
         path.unlink(missing_ok=True)
+        schedule_publish()
         return jsonify(ok=True)
 
     current = read_song(vid)
@@ -232,10 +301,8 @@ def song(vid):
         return jsonify(error="보관한 곡이 아닙니다."), 404
     if isinstance(body.get("settings"), dict):
         current["settings"] = body["settings"]
-    SONGS.mkdir(exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(current, ensure_ascii=False))
-    os.replace(tmp, path)
+    write_song(vid, current)
+    schedule_publish(delay=10 if result is not None else 30)
     return jsonify(ok=True, saved_at=current["saved_at"])
 
 
