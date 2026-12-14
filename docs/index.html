@@ -783,7 +783,9 @@ function show(result, state) {
   $('sevenths').checked = st.sevenths !== false;
   $('showLyrics').checked = st.showLyrics !== false;
   $('meter').value = st.meter === 3 ? '3' : '4';
-  setStatus(data.lyrics_error ? '가사를 받아쓰지 못했습니다: ' + data.lyrics_error : '', data.lyrics_error ? 'error' : '');
+  setStatus(data.lyrics_error ? '가사를 받아쓰지 못했습니다: ' + data.lyrics_error
+    : data.lyrics && data.lyrics.instrumental && state !== 'yes' ? '노래가 없는 연주곡으로 보여 가사를 넣지 않았습니다. 노래가 있는 곡이라면 가사 언어를 직접 고르고 다시 분석해 주세요.'
+    : '', data.lyrics_error ? 'error' : '');
   $('result').style.display = 'block';
   $('bar').style.display = 'block';
   document.body.classList.add('playing-ui');
