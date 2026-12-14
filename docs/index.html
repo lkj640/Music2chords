@@ -514,6 +514,27 @@ function metaLine() {
   return `조성 ${keyName()} · 템포 ${Math.round(data.tempo)} BPM · ${$('meter').value}/4` +
     (transpose ? ` · 조옮김 ${transpose > 0 ? '+' : ''}${transpose}` : '');
 }
+// 멜로디 계이름: 저장은 으뜸음을 '도'로 한 이름으로 하고, 보여줄 때는 지금 조(조옮김 포함)의 실제 음이름으로 바꾼다.
+// A장조 곡이면 라·시·도♯…, 조옮김해서 C장조가 되면 도·레·미…
+const SOL = ['도','도♯','레','레♯','미','파','파♯','솔','솔♯','라','라♯','시'];
+const SOL_FLAT = ['도','레♭','레','미♭','미','파','솔♭','솔','라♭','라','시♭','시'];
+function isMelody() { return !!(data && data.lyrics && data.lyrics.melody); }
+function melodyDo() {
+  if (Number.isInteger(data.lyrics.do)) return data.lyrics.do;
+  const key = data.key || {tonic: 0};
+  return key.mode === 'minor' ? (key.tonic + 3) % 12 : key.tonic;
+}
+function shownWord(text) {
+  if (!isMelody()) return text;
+  const i = SOL.indexOf(text);
+  return i < 0 ? text : (useFlats() ? SOL_FLAT : SOL)[((i + melodyDo() + transpose) % 12 + 12) % 12];
+}
+function storedWord(text) {   // 화면에 보이는 이름으로 적은 것을 저장용 이름으로 되돌린다
+  if (!isMelody()) return text;
+  const name = text.replace(/#/g, '♯').replace(/b$/, '♭');
+  const i = SOL.indexOf(name) >= 0 ? SOL.indexOf(name) : SOL_FLAT.indexOf(name);
+  return i < 0 ? text : SOL[((i - melodyDo() - transpose) % 12 + 12) % 12];
+}
 function hasLyrics() { return !!(data.lyrics && data.lyrics.lines.length) && $('showLyrics').checked; }
 function renderLyrics(meter) {
   // 단어가 시작되는 박이 속한 마디 아래에 그 단어를 적는다
@@ -521,7 +542,7 @@ function renderLyrics(meter) {
   if (!hasLyrics()) return;
   const texts = bars.map(() => []);
   for (const line of data.lyrics.lines)
-    for (const [t, word] of line.words) texts[barOfBeat[Math.max(beatAt(t + lyricShift + 0.05), 0)]].push(word);
+    for (const [t, word] of line.words) texts[barOfBeat[Math.max(beatAt(t + lyricShift + 0.05), 0)]].push(shownWord(word));
   bars.forEach((bar, i) => {
     for (let k = bar.children.length; k < meter; k++) bar.append(document.createElement('span'));
     const text = barTexts[i] = texts[i].join(data.lyrics.joiner);
@@ -592,7 +613,7 @@ function renderLines() {
   if (hasLyrics()) for (const line of data.lyrics.lines) {
     let cur = [];
     for (const word of line.words) {
-      const [t0, text, ct] = word;
+      const [t0, raw, ct] = word, text = shownWord(raw);
       const t = t0 + lyricShift;
       if (cur.length && t - cur[cur.length - 1].t > 5) { lyr.push({words: cur, end: cur[cur.length - 1].t + 2}); cur = []; }
       cur.push({t, text, ct, ref: {line, word}});
@@ -621,7 +642,7 @@ function renderLines() {
     // 글자마다의 시각. 분석이 글자 시각을 주지 않았으면(예전 분석, 일본어·중국어) 단어 안에서 고르게 나눈다
     const chars = [];
     l.words.forEach((w, n) => {
-      const letters = [...w.text];
+      const letters = isMelody() ? [w.text] : [...w.text];   // 계이름은 '도♯'처럼 한 덩어리로 둔다
       const exact = w.ct && w.ct.length === letters.filter(c => c.trim()).length;
       const until = Math.min(n + 1 < l.words.length ? l.words[n + 1].t : l.end, w.t + 0.5 * letters.length);
       let seen = 0;
@@ -736,7 +757,7 @@ function tick() {
   let lyric = '';
   if (hasLyrics()) for (const line of data.lyrics.lines) {
     if (line.start + lyricShift > t + 0.3) break;
-    if (t < line.end + lyricShift + 1) lyric = line.text;
+    if (t < line.end + lyricShift + 1) lyric = isMelody() ? line.words.map(w => shownWord(w[1])).join(' ') : line.text;
   }
   if ($('lyric').textContent !== lyric) $('lyric').textContent = lyric;
   tickLines(t);
@@ -1161,8 +1182,8 @@ function editChord(beat, el) {
 }
 function editWord(ref, el) {
   const {line, word} = ref, joiner = data.lyrics.joiner;
-  editAt(el, word[1], '가사', text => {
-    const parts = joiner ? text.trim().split(/\s+/).filter(Boolean) : [text.trim()].filter(Boolean);
+  editAt(el, shownWord(word[1]), isMelody() ? '계이름' : '가사', text => {
+    const parts = (joiner ? text.trim().split(/\s+/).filter(Boolean) : [text.trim()].filter(Boolean)).map(storedWord);
     remember();
     const k = line.words.indexOf(word);
     if (!parts.length) {   // 단어를 지운다. 줄이 비면 줄도 지운다
@@ -1190,7 +1211,7 @@ function editWord(ref, el) {
 // 받아쓰기가 놓친 줄을 반주 마디 자리에 새로 적어 넣는다
 function addLyricLine(bar, el) {
   editAt(el, '', '이 마디부터 부르는 가사', text => {
-    const parts = text.trim().split(/\s+/).filter(Boolean);
+    const parts = text.trim().split(/\s+/).filter(Boolean).map(storedWord);
     if (!parts.length) return;
     remember();
     if (!data.lyrics) data.lyrics = {language: 'ko', joiner: ' ', lines: []};
