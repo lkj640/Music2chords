@@ -9,6 +9,7 @@ CTC 강제 정렬 모델(MMS)로 오디오에 다시 맞춘다.
 
 import os
 import subprocess
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -116,13 +117,38 @@ def _detect_language(mlx_whisper, path, duration):
         return mlx_whisper.transcribe(str(clip), path_or_hf_repo=MODEL, verbose=None)["language"]
 
 
+# 노래가 없는 구간에서 Whisper가 흔히 지어내는 말(영상 끝인사, 자막 표시 따위)
+_FILLER = re.compile(
+    r"thank(s| you)( (so|very) much)?( for (watching|listening))?|please subscribe|subtitles? by.*|"
+    r"(guitar|piano|drum|sax(ophone)?|instrumental)( solo| music)?|music|applause|"
+    r"(시청|들어)\s*(해\s*)?주셔서 감사합니다|감사합니다|구독과 좋아요.*|다음 영상에서 만나요|"
+    r"음악|박수|자막.*|ご視聴ありがとうございました|字幕.*"
+)
+_MIN_WORDS_PER_MINUTE = 6  # 노래가 있는 곡은 보통 분당 13단어 이상. 이보다 드물면 연주곡으로 본다
+
+
+def drop_fake_lyrics(lines, duration, guessed_language):
+    """지어낸 줄을 빼고, 남은 가사가 너무 드물면 연주곡으로 보아 모두 버린다."""
+    def filler(text):
+        text = re.sub(r"[\[\](){}♪♫*.,!?~\-]+", " ", text).strip().lower()
+        return not text or _FILLER.fullmatch(text) is not None
+
+    kept = [line for line in lines if not filler(line["text"])]
+    words = sum(len(line["words"]) for line in kept)
+    # 사용자가 언어를 직접 골랐으면 가사가 있다고 본 것이므로 드물어도 남긴다
+    if guessed_language and words < _MIN_WORDS_PER_MINUTE * max(duration, 30) / 60:
+        return []
+    return kept
+
+
 def transcribe(path, language, duration):
     try:
         import mlx_whisper
     except ImportError as exc:
         raise RuntimeError("가사 받아쓰기는 Apple Silicon Mac에서만 지원합니다.") from exc
 
-    if language == "auto":
+    guessed = language == "auto"
+    if guessed:
         language = _detect_language(mlx_whisper, path, duration)
 
     result = mlx_whisper.transcribe(
@@ -153,6 +179,10 @@ def transcribe(path, language, duration):
             "text": joiner.join(w for _, w in words),
             "words": words,
         })
+    heard = bool(lines)
+    lines = drop_fake_lyrics(lines, duration, guessed)
+    if heard and not lines:
+        return {"language": language, "joiner": joiner, "lines": [], "instrumental": True}
     if lines and language in _ALIGN_LANG:
         try:
             _align(path, lines, language)

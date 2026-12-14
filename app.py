@@ -21,6 +21,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import threading
@@ -39,6 +40,8 @@ import lyrics
 import publish
 
 PORT = int(os.environ.get("PORT", 8008))
+# 같은 Wi-Fi의 태블릿·휴대폰에서도 열 수 있게 모든 주소에서 받는다. 이 컴퓨터에서만 쓰려면 HOST=127.0.0.1
+HOST = os.environ.get("HOST", "0.0.0.0")
 MAX_DURATION = 20 * 60  # 초
 ROOT = Path(__file__).parent
 CACHE = Path.home() / ".cache" / "music2chords"  # iCloud 동기화 폴더 밖에 둔다
@@ -216,6 +219,24 @@ def cached(vid, lyrics_lang):
     return data
 
 
+def lan_url():
+    """같은 Wi-Fi의 다른 기기가 이 앱을 열 주소. 이 컴퓨터에서만 받는 중이거나 연결이 없으면 None."""
+    if HOST not in ("0.0.0.0", "::"):
+        return None
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))  # 실제로 보내지는 않고, 바깥으로 나갈 때 쓰는 주소만 알아낸다
+            ip = s.getsockname()[0]
+    except OSError:
+        return None
+    return None if ip.startswith("127.") else f"http://{ip}:{PORT}"
+
+
+@app.get("/api/info")
+def info():
+    return jsonify(lan=lan_url())
+
+
 @app.get("/")
 def index():
     return send_from_directory(ROOT / "static", "index.html")
@@ -271,6 +292,7 @@ def list_songs():
                 "id": path.stem, "title": song.get("title") or path.stem, "key": song.get("key"),
                 "tempo": song.get("tempo"), "duration": song.get("duration"),
                 "saved_at": song.get("saved_at", 0),
+                "artist": song.get("artist", ""), "song": song.get("song", ""),
             })
     songs.sort(key=lambda s: s["saved_at"], reverse=True)
     return jsonify(songs)
@@ -296,16 +318,27 @@ def song(vid):
     if result is not None:
         if not isinstance(result, dict) or not isinstance(result.get("beats"), list):
             return jsonify(error="저장할 분석 결과가 올바르지 않습니다."), 400
-        current = {**result, "id": vid, "saved_at": time.time()}
+        kept = {k: current[k] for k in ("artist", "song") if current and current.get(k) and not result.get(k)}
+        current = {**result, **kept, "id": vid, "saved_at": time.time()}  # 직접 적은 가수·곡명은 다시 분석해도 남긴다
     elif current is None:
         return jsonify(error="보관한 곡이 아닙니다."), 404
     if isinstance(body.get("settings"), dict):
         current["settings"] = body["settings"]
+    if isinstance(body.get("info"), dict):  # 목록에서 고친 가수·곡명. 비우면 제목에서 다시 짐작한다
+        for k in ("artist", "song"):
+            value = str(body["info"].get(k) or "").strip()[:100]
+            if value:
+                current[k] = value
+            else:
+                current.pop(k, None)
     write_song(vid, current)
     schedule_publish(delay=10 if result is not None else 30)
     return jsonify(ok=True, saved_at=current["saved_at"])
 
 
 if __name__ == "__main__":
-    print(f"\n  Music2chords → http://localhost:{PORT}\n")
-    app.run(host="127.0.0.1", port=PORT, threaded=True)
+    print(f"\n  Music2chords → http://localhost:{PORT}")
+    if lan_url():
+        print(f"  같은 Wi-Fi의 다른 기기에서 → {lan_url()}")
+    print()
+    app.run(host=HOST, port=PORT, threaded=True)

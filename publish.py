@@ -33,6 +33,7 @@ def build(with_lyrics=False):
             "id": path.stem, "title": song.get("title") or path.stem, "key": song.get("key"),
             "tempo": song.get("tempo"), "duration": song.get("duration"),
             "saved_at": song.get("saved_at", 0),
+            "artist": song.get("artist", ""), "song": song.get("song", ""),
         })
     index.sort(key=lambda s: s["saved_at"], reverse=True)
     (OUT / "songs" / "index.json").write_text(json.dumps(index, ensure_ascii=False))

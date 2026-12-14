@@ -5,32 +5,44 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Music2chords</title>
 <style>
+  /* 색은 어학 사이트(chungho-spanish)와 같은 팔레트: 밝은 바탕에 파란 강조, 지금 줄은 노란 테두리 */
   :root {
-    --bg: #14161a; --panel: #1d2026; --line: #2c3038; --text: #e9e6df;
-    --dim: #8b8f98; --accent: #f2b544; --accent-ink: #1a1406; --bad: #ff8577;
+    --bg: #fff; --panel: #f6f8fa; --field: #fff; --line: #d0d7de; --soft: #e4e8ec; --hover: #eaeef2;
+    --text: #1f2328; --dim: #57606a; --accent: #1565c0; --accent-ink: #fff; --bad: #cf222e;
+    --act: #ffb300; --card: #eef5fd; --card2: #fdf1f4; --on: #c2185b; --bar: #ffffffee;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --panel: #161b22; --field: #0d1117; --line: #30363d; --soft: #21262d; --hover: #21262d;
+      --text: #e6edf3; --dim: #9da7b3; --accent: #6cb6ff; --accent-ink: #0d1117; --bad: #ff7b72;
+      --act: #e3b341; --card: #14213a; --card2: #2a1820; --on: #ff6fa3; --bar: #161b22ee;
+      color-scheme: dark;
+    }
   }
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
-    font: 15px/1.5 -apple-system, "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif;
+    font: 15px/1.55 "Apple SD Gothic Neo", "Noto Sans KR", -apple-system, system-ui, sans-serif;
   }
   main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; }
-  h1 { font-size: 18px; margin: 0 0 16px; letter-spacing: .02em; }
+  h1 { font-size: 22px; font-weight: 700; margin: 0 0 16px; }
   h1 span { color: var(--accent); }
 
   form { display: flex; gap: 8px; }
   input[type=text] {
     flex: 1; min-width: 0; padding: 12px 14px; font: inherit; color: var(--text);
-    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    background: var(--field); border: 1px solid var(--line); border-radius: 999px;
   }
   input[type=text]:focus-visible, button:focus-visible, select:focus-visible {
     outline: 2px solid var(--accent); outline-offset: 1px;
   }
   button, select {
-    font: inherit; color: var(--text); background: var(--panel);
-    border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer;
+    font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; cursor: pointer;
   }
-  button:hover { border-color: var(--dim); }
+  button { font-weight: 600; font-size: 14px; }
+  button:hover { border-color: var(--accent); }
   button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; padding: 12px 20px; }
   button:disabled { opacity: .5; cursor: default; }
 
@@ -72,11 +84,11 @@
     font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; cursor: pointer;
     border: 0; border-radius: 0; background: none; color: var(--text); text-align: left;
   }
-  .cell + .cell { border-left: 1px solid #252931; }
+  .cell + .cell { border-left: 1px solid var(--soft); }
   .bass { font-size: .62em; font-weight: 600; opacity: .8; }
   .lyr {
-    grid-column: 1 / -1; height: 24px; padding: 0 7px; border-top: 1px solid #252931;
-    font-size: 12.5px; line-height: 23px; color: #b9bcc4;
+    grid-column: 1 / -1; height: 24px; padding: 0 7px; border-top: 1px solid var(--soft);
+    font-size: 12.5px; line-height: 23px; color: var(--dim);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .bar.playing .lyr { color: var(--text); }
@@ -84,7 +96,7 @@
   .cell sup { font-size: .7em; vertical-align: .3em; }
   .cell.same { color: transparent; }
   .cell.rest { color: var(--dim); font-weight: 400; }
-  .cell:hover { background: #262a32; }
+  .cell:hover { background: var(--hover); }
   .cell.past { opacity: .45; }
   .cell.on { background: var(--accent); color: var(--accent-ink); opacity: 1; }
   .cell.on.same { color: var(--accent-ink); }
@@ -94,7 +106,8 @@
   #library summary { cursor: pointer; color: var(--dim); font-size: 14px; padding: 4px 2px; }
   #songs { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
   #songs li { display: flex; gap: 4px; }
-  #songs .open { flex: 1; min-width: 0; display: flex; gap: 12px; align-items: baseline; text-align: left; padding: 9px 12px; }
+  #songs .open { flex: 1; min-width: 0; display: flex; gap: 12px; align-items: baseline; text-align: left; padding: 9px 12px; border-radius: 8px; background: var(--panel); border-color: transparent; font-size: 15px; }
+  #songs .open:hover { border-color: var(--line); }
   #songs .open b { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #songs .open span { color: var(--dim); font-size: 13px; white-space: nowrap; }
   #songs .del { color: var(--dim); padding: 9px 12px; }
@@ -105,9 +118,9 @@
   #songs .group span { color: var(--dim); font-weight: 400; margin-left: .4em; }
   #songs .none { color: var(--dim); font-size: 14px; padding: 8px 2px; }
   #songs li.editrow { flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 0; }
-  #songs li.editrow input { flex: 1 1 9em; min-width: 0; padding: 8px 10px; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  #songs li.editrow input { flex: 1 1 9em; min-width: 0; padding: 8px 10px; font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 8px; }
   #libTools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
-  #libTools input { flex: 1 1 12em; min-width: 0; padding: 8px 12px; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; }
+  #libTools input { flex: 1 1 12em; min-width: 0; padding: 8px 12px; font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 999px; }
   #libTools .seg button { border: 0; border-radius: 0; background: none; padding: 6px 13px; color: var(--dim); }
   #libTools .seg button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
   #save.saved { color: var(--accent); border-color: var(--accent); }
@@ -121,17 +134,17 @@
   body.editing .ln, body.editing .cell { cursor: default; }
   body.editing .u .w, body.editing .u .ch span, body.editing .cell { cursor: text; }
   body.editing .u .ch { cursor: copy; min-width: 1.6em; }
-  body.editing .wd, body.editing .ln.inst .u .ch { outline: 1px dashed #4a4f5a; outline-offset: 2px; border-radius: 4px; }
+  body.editing .wd, body.editing .ln.inst .u .ch { outline: 1px dashed var(--line); outline-offset: 2px; border-radius: 4px; }
   body.editing .u .ch span { outline: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 1px; border-radius: 3px; }
-  body.editing .u .ch:empty::before { content: "+"; color: #5a606c; font-weight: 400; }
-  body.editing .u .ch span:hover, body.editing .wd:hover, body.editing .cell:hover, body.editing .u .ch:empty:hover::before { background: #343a46; color: var(--text); }
-  body.editing .ln.inst .u .w { display: block; font-size: 13px; color: #6b7280; }
+  body.editing .u .ch:empty::before { content: "+"; color: var(--dim); font-weight: 400; }
+  body.editing .u .ch span:hover, body.editing .wd:hover, body.editing .cell:hover, body.editing .u .ch:empty:hover::before { background: var(--hover); color: var(--text); }
+  body.editing .ln.inst .u .w { display: block; font-size: 13px; color: var(--dim); }
   body.editing .ln.inst .u .w::before { content: "+ 가사"; }
   body.editing .ln.inst .u .w:hover { color: var(--text); }
   body.editing .u:hover .w, body.editing .u:hover .ch { text-decoration: none; }
   .editbox {
     position: absolute; z-index: 20; padding: 4px 8px; font: inherit; font-weight: 600; color: var(--text);
-    background: #0f1114; border: 2px solid var(--accent); border-radius: 6px; outline: 0;
+    background: var(--field); border: 2px solid var(--accent); border-radius: 6px; outline: 0;
   }
   #printMeta { display: none; }
 
@@ -142,16 +155,17 @@
   #lines { --z: 1.3; display: grid; gap: 6px; }
   body.bars #lines, body:not(.bars) #grid { display: none; }
   .ln {
-    display: flex; gap: 12px; padding: 10px 14px 12px; border-radius: 10px; background: var(--panel);
+    display: flex; gap: 12px; padding: 10px 14px 12px; border-radius: 8px; background: var(--card);
     border: 2px solid transparent; cursor: pointer; scroll-margin: 90px;
     transition: border-color .15s, box-shadow .15s, opacity .15s;
   }
   .ln:hover { border-color: var(--line); }
+  .ln.inst { background: var(--panel); }
   .ln.past { opacity: .5; }
-  .ln.active { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .ln.active { opacity: 1; border-color: var(--act); box-shadow: 0 0 0 3px color-mix(in srgb, var(--act) 35%, transparent); }
   .ln .when { flex: 0 0 3.4em; font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums; padding-top: calc(5px * var(--z)); }
   .ln .when b { display: block; font-weight: 600; }
-  .ln.active .when::before { content: "▶ "; color: var(--accent); }
+  .ln.active .when::before { content: "▶ "; color: var(--act); }
   .ln .body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-end; row-gap: 8px; }
   .u { display: inline-flex; flex-direction: column; align-items: flex-start; margin-right: .4em; }
   .wd { display: inline-flex; align-items: flex-end; margin-right: .4em; }
@@ -163,22 +177,24 @@
   .u .ch span + span { margin-left: .45em; }
   .u .ch sup { font-size: .62em; font-weight: 600; vertical-align: .5em; margin-left: .04em; }
   .u .w { font-size: calc(20px * var(--z)); line-height: 1.4; white-space: nowrap; }
-  .u.on .w { color: var(--accent); }
+  .u.on .w { color: var(--on); }
   .u:hover .w, .u:hover .ch { text-decoration: underline; text-underline-offset: 4px; }
   .ln.inst .u { margin-right: 0; padding: 0 .7em 0 .6em; min-width: 3.4em; border-left: 2px solid var(--line); }
   .ln.inst .u .w { display: none; }
   .ln.inst .u .ch { padding-right: 0; }
-  .ln.inst .u.on { border-left-color: var(--accent); }
+  .ln.inst .u.on { border-left-color: var(--on); }
+  .ln.inst .u.on .ch { color: var(--on); }
   .ln.inst .u.on .ch { text-decoration: underline; text-underline-offset: 5px; }
 
   /* 아래에 붙어 있는 재생 막대 */
   #bar {
     display: none; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-    background: #1a1d22f2; border-top: 1px solid var(--line); backdrop-filter: blur(6px);
+    background: var(--bar); border-top: 1px solid var(--line); backdrop-filter: blur(8px);
   }
   #bar .in { max-width: 1120px; margin: 0 auto; padding: 8px 20px; display: flex; align-items: center; gap: 8px; }
-  #bar button { flex: 0 0 auto; width: 36px; height: 36px; padding: 0; border-radius: 50%; font-size: 15px; line-height: 1; }
-  #bar #pbPlay { width: 42px; height: 42px; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  #bar button { flex: 0 0 auto; width: 34px; height: 34px; padding: 0; border: 0; background: none; border-radius: 50%; font-size: 15px; line-height: 1; }
+  #bar #pbBack { border: 1px solid var(--line); }
+  #bar #pbPlay { width: 40px; height: 40px; background: var(--accent); color: #fff; }
   #bar .t { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; min-width: 2.6em; text-align: center; }
   #pbSeek { flex: 1; min-width: 60px; accent-color: var(--accent); }
   #pbRate { padding: 5px 6px; font-size: 13px; }
