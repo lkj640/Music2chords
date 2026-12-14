@@ -326,7 +326,7 @@
 </main>
 
 <div id="bar"><div class="in">
-  <button type="button" id="pbReplay" title="이 문장 처음부터" aria-label="이 문장 처음부터">↩</button>
+  <button type="button" id="pbBack" title="멈추고 곡 목록으로" aria-label="멈추고 곡 목록으로">↩</button>
   <button type="button" id="pbPrev" title="이전 문장" aria-label="이전 문장">⏮</button>
   <button type="button" id="pbPlay" title="재생 / 일시정지" aria-label="재생">▶</button>
   <button type="button" id="pbNext" title="다음 문장" aria-label="다음 문장">⏭</button>
@@ -1184,7 +1184,16 @@ $('pbPlay').addEventListener('click', () => {
 });
 $('pbPrev').addEventListener('click', () => stepSeg(-1));
 $('pbNext').addEventListener('click', () => stepSeg(1));
-$('pbReplay').addEventListener('click', () => stepSeg(0));
+// 음악을 멈추고 곡 목록 화면으로 돌아간다
+$('pbBack').addEventListener('click', () => {
+  if (player && player.pauseVideo) player.pauseVideo();
+  if (editing) setEditing(false);
+  $('result').style.display = 'none';
+  $('bar').style.display = 'none';
+  document.body.classList.remove('playing-ui');
+  $('library').open = true;
+  scrollTo({top: 0});
+});
 $('pbSeek').addEventListener('input', () => { dragging = true; });
 $('pbSeek').addEventListener('change', () => {
   const dur = (player && player.getDuration && player.getDuration()) || (data && data.duration) || 0;
