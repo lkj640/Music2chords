@@ -99,6 +99,17 @@
   #songs .open span { color: var(--dim); font-size: 13px; white-space: nowrap; }
   #songs .del { color: var(--dim); padding: 9px 12px; }
   #songs .del:hover { color: var(--bad); border-color: var(--bad); }
+  #songs .ren { color: var(--dim); padding: 9px 11px; }
+  #songs .open i { font-style: normal; color: var(--dim); font-weight: 400; margin-left: .6em; }
+  #songs .group { margin: 10px 2px 2px; color: var(--accent); font-size: 13.5px; font-weight: 700; }
+  #songs .group span { color: var(--dim); font-weight: 400; margin-left: .4em; }
+  #songs .none { color: var(--dim); font-size: 14px; padding: 8px 2px; }
+  #songs li.editrow { flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 0; }
+  #songs li.editrow input { flex: 1 1 9em; min-width: 0; padding: 8px 10px; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  #libTools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  #libTools input { flex: 1 1 12em; min-width: 0; padding: 8px 12px; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; }
+  #libTools .seg button { border: 0; border-radius: 0; background: none; padding: 6px 13px; color: var(--dim); }
+  #libTools .seg button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
   #save.saved { color: var(--accent); border-color: var(--accent); }
 
   /* 수정 모드: 가사나 코드를 눌러 그 자리에서 고친다 */
@@ -177,15 +188,30 @@
   #viewerNote { display: none; margin: 0 2px; color: var(--dim); font-size: 13px; }
   #lanNote { display: none; margin: 10px 2px 0; color: var(--dim); font-size: 13px; }
   #lanNote b { color: var(--text); user-select: all; }
-  body.viewer form, body.viewer #redo, body.viewer #save, body.viewer #songs .del { display: none; }
+  body.viewer form, body.viewer #redo, body.viewer #save, body.viewer #songs .del, body.viewer #songs .ren { display: none; }
   body.viewer #viewerNote { display: block; }
 
   @media print {
     :root { --bg: #fff; --panel: #fff; --line: #999; --text: #000; --dim: #444; }
     @page { margin: 12mm; }
     main { max-width: none; padding: 0; }
-    h1, form, #status, #library, #viewerNote, #lanNote, .top, .controls, .note, #lines, #bar, #editHint, .editbox { display: none !important; }
-    #grid { display: grid !important; }
+    h1, form, #status, #library, #viewerNote, #lanNote, .top, .controls, .note, #bar, #editHint, .editbox { display: none !important; }
+    /* 보고 있던 보기 그대로 찍는다: 문장 보기면 가사 위에 코드, 마디 보기면 마디 표 */
+    #lines { display: block; }
+    body.bars #lines, body:not(.bars) #grid { display: none !important; }
+    .ln { display: block; padding: 0; margin: 0 0 9pt; border: 0 !important; border-radius: 0; background: none; box-shadow: none !important;
+          opacity: 1 !important; break-inside: avoid; }
+    .ln .when { display: none; }
+    .ln.inst .when:has(b) { display: block; padding: 0; font-size: 0; }   /* 시각은 빼고 '간주' 같은 이름만 남긴다 */
+    .ln.inst .when b { font-size: 8.5pt; color: #666; }
+    .ln .body { row-gap: 3pt; }
+    .u .ch { font-size: 11pt; color: #000; min-height: 1.3em; line-height: 1.3; }
+    .u .w { font-size: 12.5pt; line-height: 1.35; color: #000 !important; }
+    .u .ch, .u .w { text-decoration: none !important; }
+    .ln.inst .u { border-left-color: #999 !important; min-width: 3em; }
+    .wd, .u .ch span { outline: 0 !important; }
+    .u .ch:empty::before, .ln.inst .u .w::before { content: none !important; }
+    .ln.inst .u .w { display: none !important; }
     #result { margin: 0; }
     #title { margin: 0; font-size: 16pt; }
     #printMeta { display: block; margin: 2pt 0 10pt; font-size: 10pt; color: #444; }
@@ -221,6 +247,14 @@
   <p id="lanNote">같은 Wi-Fi의 태블릿·휴대폰에서 보기: <b id="lanUrl"></b></p>
   <details id="library" open>
     <summary>내 곡 <span id="songCount"></span> <span id="sync"></span></summary>
+    <div id="libTools">
+      <input type="search" id="songSearch" placeholder="가수나 곡 이름으로 찾기" aria-label="내 곡 검색" autocomplete="off">
+      <div class="seg" id="libSeg" role="group" aria-label="정렬">
+        <button type="button" data-mode="recent" aria-pressed="true">최근순</button>
+        <button type="button" data-mode="artist" aria-pressed="false">가수별</button>
+        <button type="button" data-mode="song" aria-pressed="false">곡명순</button>
+      </div>
+    </div>
     <ul id="songs"></ul>
   </details>
 
@@ -526,6 +560,13 @@ function renderLines() {
     if (lyr[k + 1]) { const next = lyr[k + 1].words[0].t; l.end = next - l.end <= GAP ? next : Math.min(l.end, next); }
     l.end = Math.max(l.end, l.start + 0.2);
   });
+  // 한 카드에 가사 두 줄씩 묶는다. 사이에 반주가 끼는 줄끼리는 묶지 않는다
+  const PER = 2;
+  for (let k = 0, n = 1; k + 1 < lyr.length;) {
+    const a = lyr[k], b = lyr[k + 1];
+    if (n < PER && b.start - a.end <= 0.5) { a.words.push(...b.words); a.end = b.end; lyr.splice(k + 1, 1); n++; }
+    else { k++; n = 1; }
+  }
 
   let cursor = B[0][0];
   lyr.forEach((l, k) => {
@@ -789,25 +830,82 @@ async function loadLibrary() {
   }
   library.clear();
   for (const song of songs) library.set(song.id, song);
-  const list = $('songs');
-  list.textContent = '';
-  for (const song of library.values()) {
-    const open = Object.assign(document.createElement('button'), {type: 'button', className: 'open'});
-    const key = song.key ? (FLAT_MAJOR_KEYS.has(song.key.mode === 'minor' ? (song.key.tonic + 3) % 12 : song.key.tonic) ? FLAT : SHARP)[song.key.tonic]
-      + (song.key.mode === 'minor' ? 'm' : '') : '';
-    open.append(Object.assign(document.createElement('b'), {textContent: song.title}),
-      Object.assign(document.createElement('span'), {textContent: [key, song.duration ? formatTime(song.duration) : ''].filter(Boolean).join(' · ')}));
-    open.addEventListener('click', () => openSong(song.id));
-    const del = Object.assign(document.createElement('button'), {type: 'button', className: 'del', textContent: '삭제'});
-    del.setAttribute('aria-label', song.title + ' 삭제');
-    del.addEventListener('click', () => deleteSong(song));
-    const li = document.createElement('li');
-    li.append(open, del);
-    list.append(li);
-  }
   $('songCount').textContent = library.size ? `(${library.size})` : '';
   refreshSync();
   $('library').style.display = library.size ? 'block' : 'none';
+  renderLibrary();
+}
+// 유튜브 제목에서 가수와 곡명을 짐작한다: "가수 - 곡명 [가사]" 꼴이면 나누고, 아니면 제목 전체가 곡명
+function songInfo(song) {
+  let title = song.title.replace(/[\[(【][^\])】]*[\])】]/g, ' ').split('|')[0].replace(/\s+/g, ' ').trim() || song.title;
+  let artist = '';
+  const cut = title.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  if (cut) { artist = cut[1].trim(); title = cut[2].trim(); }
+  return {artist: song.artist || artist, name: song.song || title};
+}
+let libMode = 'recent', editingSong = null;
+try { libMode = localStorage.getItem('m2c:libMode') || 'recent'; } catch (err) {}
+function renderLibrary() {
+  const list = $('songs'), collate = new Intl.Collator('ko', {sensitivity: 'base', numeric: true});
+  for (const b of $('libSeg').children) b.setAttribute('aria-pressed', b.dataset.mode === libMode);
+  const words = $('songSearch').value.toLowerCase().split(/\s+/).filter(Boolean);
+  let songs = [...library.values()].map(song => ({song, ...songInfo(song)}));
+  songs = songs.filter(s => { const hay = (s.artist + ' ' + s.name + ' ' + s.song.title).toLowerCase(); return words.every(w => hay.includes(w)); });
+  const unknown = '가수 미상';
+  if (libMode === 'song') songs.sort((a, b) => collate.compare(a.name, b.name));
+  if (libMode === 'artist') songs.sort((a, b) => !a.artist - !b.artist || collate.compare(a.artist, b.artist) || collate.compare(a.name, b.name));
+  list.textContent = '';
+  if (!songs.length) { list.append(Object.assign(document.createElement('li'), {className: 'none', textContent: '찾는 곡이 없습니다.'})); return; }
+  let group = null;
+  for (const {song, artist, name} of songs) {
+    if (libMode === 'artist' && (artist || unknown) !== group) {
+      group = artist || unknown;
+      const head = Object.assign(document.createElement('li'), {className: 'group', textContent: group});
+      head.append(Object.assign(document.createElement('span'), {textContent: songs.filter(s => (s.artist || unknown) === group).length + '곡'}));
+      list.append(head);
+    }
+    const li = document.createElement('li');
+    list.append(li);
+    if (editingSong === song.id) { editRow(li, song, artist, name); continue; }
+    const open = Object.assign(document.createElement('button'), {type: 'button', className: 'open', title: song.title});
+    const key = song.key ? (FLAT_MAJOR_KEYS.has(song.key.mode === 'minor' ? (song.key.tonic + 3) % 12 : song.key.tonic) ? FLAT : SHARP)[song.key.tonic]
+      + (song.key.mode === 'minor' ? 'm' : '') : '';
+    const label = Object.assign(document.createElement('b'), {textContent: name});
+    if (artist && libMode !== 'artist') label.append(Object.assign(document.createElement('i'), {textContent: artist}));
+    open.append(label,
+      Object.assign(document.createElement('span'), {textContent: [key, song.duration ? formatTime(song.duration) : ''].filter(Boolean).join(' · ')}));
+    open.addEventListener('click', () => openSong(song.id));
+    const ren = Object.assign(document.createElement('button'), {type: 'button', className: 'ren', textContent: '✎', title: '가수·곡명 고치기'});
+    ren.setAttribute('aria-label', name + ' 가수·곡명 고치기');
+    ren.addEventListener('click', () => { editingSong = song.id; renderLibrary(); });
+    const del = Object.assign(document.createElement('button'), {type: 'button', className: 'del', textContent: '삭제'});
+    del.setAttribute('aria-label', song.title + ' 삭제');
+    del.addEventListener('click', () => deleteSong(song));
+    li.append(open, ren, del);
+  }
+}
+// 목록의 한 줄을 가수·곡명 입력칸으로 바꾼다
+function editRow(li, song, artist, name) {
+  li.className = 'editrow';
+  const field = (value, placeholder) => Object.assign(document.createElement('input'), {type: 'text', value, placeholder, autocomplete: 'off'});
+  const a = field(artist, '가수'), n = field(name, '곡명');
+  a.setAttribute('aria-label', '가수'); n.setAttribute('aria-label', '곡명');
+  const ok = Object.assign(document.createElement('button'), {type: 'button', textContent: '저장'});
+  const cancel = Object.assign(document.createElement('button'), {type: 'button', textContent: '취소'});
+  const close = () => { editingSong = null; renderLibrary(); };
+  const save = async () => {
+    const info = {artist: a.value.trim(), song: n.value.trim()};
+    try { await putSong(song.id, {info}); } catch (err) { setStatus(err.message, 'error'); return; }
+    song.artist = info.artist; song.song = info.song;
+    if (data && data.id === song.id) { data.artist = info.artist; data.song = info.song; }
+    close();
+    refreshSync();
+  };
+  ok.addEventListener('click', save);
+  cancel.addEventListener('click', close);
+  for (const input of [a, n]) input.addEventListener('keydown', e => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') close(); });
+  li.append(a, n, ok, cancel);
+  setTimeout(() => a.focus(), 0);
 }
 // 보관한 곡이 웹(GitHub Pages)에 올라갔는지 알려준다
 const SYNC = {pending: '· 웹에 올릴 준비 중…', running: '· 웹에 올리는 중…', ok: '· 웹에 반영됨', error: '· 웹에 올리지 못했습니다'};
@@ -1000,7 +1098,41 @@ function addLyricLine(bar, el) {
 }
 
 // ---------- 내보내기 ----------
+// 문장 보기 그대로: 줄마다 코드 한 줄, 그 아래 가사 한 줄. 코드는 바뀌는 글자 위에 온다
+function lyricChartText() {
+  const wide = s => [...s].reduce((n, c) => n + (c.codePointAt(0) >= 0x1100 ? 2 : 1), 0);   // 한글·한자는 두 칸
+  const out = [data.title, metaLine(), 'https://youtu.be/' + data.id, ''];
+  const chordsOf = u => [...u.querySelectorAll('.ch span[data-beat]')].map(s => labels[+s.dataset.beat]).join(' ');
+  let wasInst = false;
+  for (const el of $('lines').children) {
+    const inst = el.classList.contains('inst');
+    if (inst) {
+      const name = el.querySelector('.when b');
+      if (name) out.push('[' + name.textContent + ']');
+      else if (!wasInst && out[out.length - 1] !== '') out.push('');
+      out.push('| ' + [...el.querySelectorAll('.u')].map(u => chordsOf(u) || '%').join(' | ') + ' |');
+    } else {
+      if (wasInst) out.push('');
+      let top = '', bottom = '';
+      const tight = el.classList.contains('tight');
+      for (const word of el.querySelectorAll('.wd')) {
+        // 앞 코드가 길어 밀렸으면 단어를 그만큼 띄워 코드와 글자를 맞춘다
+        if (wide(top) + 1 > wide(bottom) && top) bottom += ' '.repeat(wide(top) + 1 - wide(bottom));
+        for (const u of word.querySelectorAll('.u')) {
+          const chord = chordsOf(u);
+          if (chord) top += ' '.repeat(Math.max(wide(bottom) - wide(top), top ? 1 : 0)) + chord;
+          bottom += u.querySelector('.w').textContent;
+        }
+        if (!tight) bottom += ' ';
+      }
+      out.push(top.trimEnd(), bottom.trimEnd(), '');
+    }
+    wasInst = inst;
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+}
 function chartText() {
+  if (!document.body.classList.contains('bars')) return lyricChartText();   // 보고 있는 보기를 따른다
   const meter = +$('meter').value, perRow = 4;
   const lead = (meter - shift) % meter;
   const rows = bars.map(() => new Array(meter).fill(''));
@@ -1066,6 +1198,14 @@ $('pbRate').addEventListener('change', () => { if (player && player.setPlaybackR
   setView(view === 'bars' ? 'bars' : 'lines');
   setSize(['1', '1.3', '1.7'].includes(size) ? size : '1.3');
 }
+$('songSearch').addEventListener('input', renderLibrary);
+$('libSeg').addEventListener('click', e => {
+  const b = e.target.closest('button[data-mode]');
+  if (!b) return;
+  libMode = b.dataset.mode;
+  try { localStorage.setItem('m2c:libMode', libMode); } catch (err) {}
+  renderLibrary();
+});
 $('edit').addEventListener('click', () => { if (data) setEditing(!editing); });
 $('undo').addEventListener('click', undo);
 $('save').addEventListener('click', saveSong);
