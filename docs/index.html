@@ -392,7 +392,7 @@ const FLAT_MAJOR_KEYS = new Set([5, 10, 3, 8, 1, 6]);
 const STAGES = {
   queued: '준비 중…', download: '유튜브에서 오디오를 받는 중…', load: '모델을 준비하는 중…',
   beats: '박자를 찾는 중…', chords: '딥러닝 모델로 코드를 인식하는 중…',
-  tensions: '9·11·13 같은 텐션 음을 재는 중…',
+  tensions: '9·11·13 같은 텐션 음을 재는 중…', melody: '멜로디를 계이름으로 적는 중…',
   lyrics: '가사를 받아쓰는 중… (처음 한 번은 모델을 받느라 몇 분 걸립니다)',
 };
 const $ = id => document.getElementById(id);
@@ -829,7 +829,7 @@ function show(result, state) {
   $('showLyrics').checked = st.showLyrics !== false;
   $('meter').value = st.meter === 3 ? '3' : '4';
   setStatus(data.lyrics_error ? '가사를 받아쓰지 못했습니다: ' + data.lyrics_error
-    : data.lyrics && data.lyrics.instrumental && state !== 'yes' ? '노래가 없는 연주곡으로 보여 가사를 넣지 않았습니다. 노래가 있는 곡이라면 가사 언어를 직접 고르고 다시 분석해 주세요.'
+    : data.lyrics && data.lyrics.instrumental && state !== 'yes' ? '노래가 없는 연주곡으로 보여 ' + (data.lyrics.melody ? '가사 대신 멜로디를 계이름으로 적었습니다.' : '가사를 넣지 않았습니다.') + ' 노래가 있는 곡이라면 가사 언어를 직접 고르고 다시 분석해 주세요.'
     : '', data.lyrics_error ? 'error' : '');
   $('result').style.display = 'block';
   $('bar').style.display = 'block';
