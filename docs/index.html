@@ -30,6 +30,24 @@
   h1 span { color: var(--accent); }
 
   form { display: flex; gap: 8px; }
+  /* 여러 곡 한꺼번에 */
+  #batch { margin-top: 8px; }
+  #batch summary { cursor: pointer; color: var(--dim); font-size: 14px; padding: 4px 2px; }
+  #batchLinks { display: block; width: 100%; min-height: 110px; margin-top: 8px; padding: 10px 12px; font: inherit; font-size: 14px; color: var(--text);
+    background: var(--field); border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+  #batchLinks:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  #batch .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  #batchSummary { color: var(--dim); font-size: 14px; }
+  #batchList { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 3px; font-size: 14px; }
+  #batchList li { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; border-radius: 8px; background: var(--panel); }
+  #batchList li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #batchList li b { flex: 0 0 auto; font-weight: 600; color: var(--dim); }
+  #batchList li.run b { color: var(--accent); }
+  #batchList li.link { cursor: pointer; }
+  #batchList li.link:hover span { color: var(--accent); text-decoration: underline; }
+  #batchList li.ok b { color: var(--text); }
+  #batchList li.bad b { color: var(--bad); white-space: normal; text-align: right; max-width: 60%; }
+  body.viewer #batch { display: none; }
   input[type=text] {
     flex: 1; min-width: 0; padding: 12px 14px; font: inherit; color: var(--text);
     background: var(--field); border: 1px solid var(--line); border-radius: 999px;
@@ -55,7 +73,7 @@
   }
   @keyframes spin { to { transform: rotate(360deg); } }
 
-  #result { display: none; margin-top: 20px; }
+  #result { display: none; margin-top: 20px; scroll-margin-top: 10px; }
   .top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; }
   @media (max-width: 760px) { .top { grid-template-columns: 1fr; } }
   .video { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 10px; overflow: hidden; }
@@ -211,7 +229,7 @@
     :root { --bg: #fff; --panel: #fff; --line: #999; --text: #000; --dim: #444; }
     @page { margin: 12mm; }
     main { max-width: none; padding: 0; }
-    h1, form, #status, #library, #viewerNote, #lanNote, .top, .controls, .note, #bar, #editHint, .editbox { display: none !important; }
+    h1, form, #batch, #status, #library, #viewerNote, #lanNote, .top, .controls, .note, #bar, #editHint, .editbox { display: none !important; }
     /* 보고 있던 보기 그대로 찍는다: 문장 보기면 가사 위에 코드, 마디 보기면 마디 표 */
     #lines { display: block; }
     body.bars #lines, body:not(.bars) #grid { display: none !important; }
@@ -258,6 +276,16 @@
     </select>
     <button class="primary" id="go" type="submit">코드 따기</button>
   </form>
+  <details id="batch">
+    <summary>여러 곡 한꺼번에 따기</summary>
+    <textarea id="batchLinks" placeholder="유튜브 링크를 한 줄에 하나씩 붙여 넣으세요" spellcheck="false" aria-label="유튜브 링크 여러 개"></textarea>
+    <div class="row">
+      <button type="button" class="primary" id="batchGo">모두 따기</button>
+      <button type="button" id="batchStop" hidden>그만하기</button>
+      <span id="batchSummary" role="status" aria-live="polite"></span>
+    </div>
+    <ul id="batchList"></ul>
+  </details>
   <p id="viewerNote">보관한 곡을 보는 전용 페이지입니다. 새 곡 분석은 Music2chords를 실행한 컴퓨터에서 합니다.</p>
   <div id="status" role="status"></div>
   <p id="lanNote">같은 Wi-Fi의 태블릿·휴대폰에서 보기: <b id="lanUrl"></b></p>
@@ -947,7 +975,7 @@ async function openSong(id) {
     if (!res.ok) throw new Error(song.error);
     if (viewer) { try { song.settings = JSON.parse(localStorage.getItem('m2c:' + id)) || song.settings; } catch (err) {} }
     show(song, 'yes');
-    scrollTo({top: 0});
+    $('result').scrollIntoView({block: 'start'});   // 긴 곡 목록을 지나 영상과 코드가 바로 보이게 한다
   } catch (err) {
     setStatus(err.message || '곡을 열지 못했습니다.', 'error');
     loadLibrary();
@@ -968,6 +996,71 @@ async function saveSong() {
     loadLibrary();
   } catch (err) { setStatus(err.message, 'error'); }
 }
+
+// ---------- 여러 곡 한꺼번에 ----------
+// 링크를 하나씩 차례로 분석한다. 끝난 곡은 서버가 내 곡에 저장한다
+let batchRunning = false, batchStop = false;
+async function runBatch() {
+  if (batchRunning) return;
+  const seen = new Set();
+  const links = $('batchLinks').value.split(/[\s,]+/).filter(s => s && !seen.has(s) && seen.add(s));
+  const list = $('batchList');
+  list.textContent = '';
+  if (!links.length) { $('batchSummary').textContent = '링크를 붙여 넣어 주세요.'; return; }
+  const rows = links.map(link => {
+    const li = document.createElement('li');
+    li.append(Object.assign(document.createElement('span'), {textContent: link}), Object.assign(document.createElement('b'), {textContent: '기다리는 중'}));
+    list.append(li);
+    return li;
+  });
+  const mark = (li, cls, text, title, id) => {
+    li.className = cls; li.lastChild.textContent = text;
+    if (title) li.firstChild.textContent = title;
+    if (id) {   // 끝난 곡은 눌러서 바로 연다
+      li.classList.add('link'); li.tabIndex = 0; li.setAttribute('role', 'button');
+      li.onclick = () => openSong(id);
+      li.onkeydown = e => { if (e.key === 'Enter') openSong(id); };
+    }
+  };
+  batchRunning = true; batchStop = false;
+  $('batchGo').disabled = $('go').disabled = true;
+  $('batchStop').hidden = false;
+  const count = {ok: 0, had: 0, bad: 0};
+  const lang = $('lyricsLang').value;
+  for (let i = 0; i < links.length; i++) {
+    if (batchStop) { mark(rows[i], '', '건너뜀'); continue; }
+    $('batchSummary').textContent = `${links.length}곡 중 ${i + 1}번째를 따는 중…`;
+    mark(rows[i], 'run', STAGES.queued);
+    try {
+      const res = await fetch('/api/analyze', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({url: links[i], force: false, lyrics: lang}),
+      });
+      const started = await res.json();
+      if (!res.ok) throw new Error(started.error);
+      if (started.saved) { count.had++; mark(rows[i], 'ok', '이미 있음', (library.get(started.id) || {}).title, started.id); continue; }
+      for (;;) {
+        const job = await (await fetch('/api/jobs/' + started.job)).json();
+        if (job.stage === 'error' || job.error) throw new Error(job.error);
+        if (job.stage === 'done') { count.ok++; mark(rows[i], 'ok', '✓ 완료', job.result.title, job.saved ? job.result.id : null); break; }
+        mark(rows[i], 'run', STAGES[job.stage] || '분석 중…');
+        await new Promise(r => setTimeout(r, 1000));
+      }
+      loadLibrary();
+    } catch (err) {
+      count.bad++;
+      mark(rows[i], 'bad', err instanceof TypeError ? '서버에 연결할 수 없습니다' : err.message || '실패');
+    }
+  }
+  batchRunning = false;
+  $('batchGo').disabled = $('go').disabled = false;
+  $('batchStop').hidden = true;
+  $('batchSummary').textContent = `끝났습니다: 새로 딴 곡 ${count.ok}, 이미 있던 곡 ${count.had}, 실패 ${count.bad}` + (batchStop ? ' (중간에 멈춤)' : '');
+  loadLibrary();
+}
+$('batchGo').addEventListener('click', runBatch);
+$('batchStop').addEventListener('click', () => { batchStop = true; $('batchSummary').textContent = '지금 곡까지만 하고 멈춥니다…'; });
+window.addEventListener('beforeunload', e => { if (batchRunning) e.preventDefault(); });
 
 // ---------- 수정 ----------
 let editing = false, editBox = null;
