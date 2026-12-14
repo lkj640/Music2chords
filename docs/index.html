@@ -175,6 +175,8 @@
   #sync { margin-left: 8px; font-size: 12.5px; }
   #sync.error { color: var(--bad); }
   #viewerNote { display: none; margin: 0 2px; color: var(--dim); font-size: 13px; }
+  #lanNote { display: none; margin: 10px 2px 0; color: var(--dim); font-size: 13px; }
+  #lanNote b { color: var(--text); user-select: all; }
   body.viewer form, body.viewer #redo, body.viewer #save, body.viewer #songs .del { display: none; }
   body.viewer #viewerNote { display: block; }
 
@@ -182,7 +184,7 @@
     :root { --bg: #fff; --panel: #fff; --line: #999; --text: #000; --dim: #444; }
     @page { margin: 12mm; }
     main { max-width: none; padding: 0; }
-    h1, form, #status, #library, #viewerNote, .top, .controls, .note, #lines, #bar, #editHint, .editbox { display: none !important; }
+    h1, form, #status, #library, #viewerNote, #lanNote, .top, .controls, .note, #lines, #bar, #editHint, .editbox { display: none !important; }
     #grid { display: grid !important; }
     #result { margin: 0; }
     #title { margin: 0; font-size: 16pt; }
@@ -216,6 +218,7 @@
   </form>
   <p id="viewerNote">보관한 곡을 보는 전용 페이지입니다. 새 곡 분석은 Music2chords를 실행한 컴퓨터에서 합니다.</p>
   <div id="status" role="status"></div>
+  <p id="lanNote">같은 Wi-Fi의 태블릿·휴대폰에서 보기: <b id="lanUrl"></b></p>
   <details id="library" open>
     <summary>내 곡 <span id="songCount"></span> <span id="sync"></span></summary>
     <ul id="songs"></ul>
@@ -1069,6 +1072,10 @@ $('save').addEventListener('click', saveSong);
 $('exportText').addEventListener('click', exportText);
 $('print').addEventListener('click', () => { if (data) print(); });
 loadLibrary();
+// 이 컴퓨터에서 열었을 때만, 다른 기기에서 들어올 주소를 알려준다
+if (['localhost', '127.0.0.1'].includes(location.hostname)) fetch('/api/info').then(r => r.json()).then(info => {
+  if (info.lan) { $('lanUrl').textContent = info.lan; $('lanNote').style.display = 'block'; }
+}).catch(() => {});
 </script>
 </body>
 </html>
