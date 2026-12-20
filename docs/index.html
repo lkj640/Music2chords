@@ -212,6 +212,8 @@
   #bar .in { max-width: 1120px; margin: 0 auto; padding: 8px 20px; display: flex; align-items: center; gap: 8px; }
   #bar button { flex: 0 0 auto; width: 34px; height: 34px; padding: 0; border: 0; background: none; border-radius: 50%; font-size: 15px; line-height: 1; }
   #bar #pbBack { border: 1px solid var(--line); }
+  #bar #pbSkip { background: var(--accent); color: var(--accent-ink); }
+  #shuffle[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
   #bar #pbPlay { width: 40px; height: 40px; background: var(--accent); color: #fff; }
   #bar .t { font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; min-width: 2.6em; text-align: center; }
   #pbSeek { flex: 1; min-width: 60px; accent-color: var(--accent); }
@@ -298,6 +300,7 @@
         <button type="button" data-mode="artist" aria-pressed="false">가수별</button>
         <button type="button" data-mode="song" aria-pressed="false">곡명순</button>
       </div>
+      <button type="button" id="shuffle" aria-pressed="false" title="모든 곡을 무작위 순서로 이어서 재생">🔀 랜덤 재생</button>
     </div>
     <ul id="songs"></ul>
   </details>
@@ -374,6 +377,7 @@
   <button type="button" id="pbPrev" title="이전 문장" aria-label="이전 문장">⏮</button>
   <button type="button" id="pbPlay" title="재생 / 일시정지" aria-label="재생">▶</button>
   <button type="button" id="pbNext" title="다음 문장" aria-label="다음 문장">⏭</button>
+  <button type="button" id="pbSkip" title="다음 곡 (랜덤 재생)" aria-label="다음 곡" hidden>🔀</button>
   <span class="t" id="pbCur">0:00</span>
   <input type="range" id="pbSeek" min="0" max="1000" value="0" step="1" aria-label="재생 위치">
   <span class="t" id="pbDur">0:00</span>
@@ -793,15 +797,45 @@ function loadYouTubeApi() {
 }
 async function showVideo(id) {
   await loadYouTubeApi();
-  if (player && player.cueVideoById) { player.cueVideoById(id); return; }
+  const auto = shuffling;   // 랜덤 재생 중에는 곡을 열자마자 튼다
+  if (player && player.cueVideoById) { if (auto) player.loadVideoById(id); else player.cueVideoById(id); return; }
   player = new YT.Player('player', {
     videoId: id,
-    playerVars: {playsinline: 1, rel: 0},
-    events: {onStateChange: e => { if (e.data === 1) setStatus(''); }, onError: e => setStatus(
-      [101, 150, 153].includes(e.data)
-        ? '이 영상은 유튜브 밖에서 재생할 수 없게 설정돼 있습니다. 코드표는 아래에서 볼 수 있습니다. (오류 ' + e.data + ')'
-        : '영상을 재생할 수 없습니다. (오류 ' + e.data + ')', 'error')},
+    playerVars: {playsinline: 1, rel: 0, autoplay: auto ? 1 : 0},
+    events: {
+      onReady: e => { if (shuffling) e.target.playVideo(); },
+      onStateChange: e => { if (e.data === 1) setStatus(''); if (e.data === 0 && shuffling) shuffleNext(); },
+      onError: e => {
+        setStatus([101, 150, 153].includes(e.data)
+          ? '이 영상은 유튜브 밖에서 재생할 수 없게 설정돼 있습니다. 코드표는 아래에서 볼 수 있습니다. (오류 ' + e.data + ')'
+          : '영상을 재생할 수 없습니다. (오류 ' + e.data + ')', 'error');
+        if (shuffling) { clearTimeout(skipTimer); skipTimer = setTimeout(() => { if (shuffling) shuffleNext(); }, 2500); }   // 못 트는 곡은 건너뛴다
+      },
+    },
   });
+}
+
+// ---------- 랜덤 연속 재생 ----------
+let shuffling = false, shuffleQueue = [], skipTimer = 0;
+function setShuffle(on) {
+  shuffling = on;
+  clearTimeout(skipTimer);
+  if (!on) shuffleQueue = [];
+  $('shuffle').setAttribute('aria-pressed', on);
+  $('shuffle').textContent = on ? '🔀 랜덤 재생 끄기' : '🔀 랜덤 재생';
+  $('pbSkip').hidden = !on;
+}
+async function shuffleNext() {
+  clearTimeout(skipTimer);
+  if (!shuffleQueue.length) {   // 한 바퀴를 다 돌면 새로 섞는다. 방금 들은 곡이 바로 다시 나오지 않게 한다
+    const ids = [...library.keys()];
+    for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    if (ids.length > 1 && data && ids[ids.length - 1] === data.id) ids.unshift(ids.pop());
+    shuffleQueue = ids;
+  }
+  if (!shuffleQueue.length) { setShuffle(false); return; }
+  if (editing) setEditing(false);
+  await openSong(shuffleQueue.pop());
 }
 
 // ---------- 분석 요청 ----------
@@ -1323,8 +1357,11 @@ $('pbPlay').addEventListener('click', () => {
 });
 $('pbPrev').addEventListener('click', () => stepSeg(-1));
 $('pbNext').addEventListener('click', () => stepSeg(1));
+$('pbSkip').addEventListener('click', shuffleNext);
+$('shuffle').addEventListener('click', () => { if (shuffling) setShuffle(false); else { setShuffle(true); shuffleNext(); } });
 // 음악을 멈추고 곡 목록 화면으로 돌아간다
 $('pbBack').addEventListener('click', () => {
+  setShuffle(false);
   if (player && player.pauseVideo) player.pauseVideo();
   if (editing) setEditing(false);
   $('result').style.display = 'none';
