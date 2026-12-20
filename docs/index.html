@@ -837,6 +837,12 @@ async function analyze(force) {
     $('go').disabled = false;
   }
 }
+// 조옮김을 따로 정하지 않은 곡은 C장조(단조는 A단조)로 보이게 옮긴다. 가까운 쪽으로 -5~+6.
+function toC(key) {
+  if (!key || !(key.tonic >= 0)) return 0;
+  const up = ((key.mode === 'minor' ? 9 : 0) - key.tonic + 12) % 12;
+  return up > 6 ? up - 12 : up;
+}
 function show(result, state) {
   clearTimeout(saveTimer);
   if (!data || data.id !== result.id) undoStack.length = 0;
@@ -844,7 +850,7 @@ function show(result, state) {
   saved = 'no';   // 설정을 채우는 동안에는 따라 저장하지 않는다
   data = result;
   const st = state === 'yes' && data.settings || {};
-  transpose = Number.isInteger(st.transpose) ? st.transpose : 0;
+  transpose = Number.isInteger(st.transpose) ? st.transpose : toC(data.key);
   lyricShift = Number.isFinite(st.lyricShift) ? st.lyricShift : 0;
   $('sevenths').checked = st.sevenths !== false;
   $('showLyrics').checked = st.showLyrics !== false;
