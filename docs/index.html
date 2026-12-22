@@ -891,6 +891,7 @@ function show(result, state) {
   $('meter').value = st.meter === 3 ? '3' : '4';
   setStatus(data.lyrics_error ? '가사를 받아쓰지 못했습니다: ' + data.lyrics_error
     : data.lyrics && data.lyrics.instrumental && state !== 'yes' ? '노래가 없는 연주곡으로 보여 ' + (data.lyrics.melody ? '가사 대신 멜로디를 계이름으로 적었습니다.' : '가사를 넣지 않았습니다.') + ' 노래가 있는 곡이라면 가사 언어를 직접 고르고 다시 분석해 주세요.'
+    : data.lyrics && data.lyrics.source === 'youtube' && state !== 'yes' ? '유튜브 영상에 올라 있는 자막 가사를 썼습니다.'
     : '', data.lyrics_error ? 'error' : '');
   $('result').style.display = 'block';
   $('bar').style.display = 'block';
